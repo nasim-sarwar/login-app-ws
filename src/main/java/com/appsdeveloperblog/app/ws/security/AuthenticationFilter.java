@@ -27,57 +27,82 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 
+// Custom authentication filter extending Spring Security's UsernamePasswordAuthenticationFilter
+// Responsible for handling login requests and generating JWT tokens on successful authentication
 public class AuthenticationFilter extends UsernamePasswordAuthenticationFilter {
-	
-	private final AuthenticationManager authenticationManager;
 
-	public AuthenticationFilter(AuthenticationManager authenticationManager) {
-		this.authenticationManager = authenticationManager;
-	}
+    // AuthenticationManager handles the verification of user credentials
+    private final AuthenticationManager authenticationManager;
 
-	
-	 
+    // Constructor to inject the AuthenticationManager
+    public AuthenticationFilter(AuthenticationManager authenticationManager) {
+        this.authenticationManager = authenticationManager;
+    }
+
+    /**
+     * Called when a login request is made.
+     * Attempts to authenticate the user by reading login credentials from the request.
+     *
+     * @param req HttpServletRequest containing login credentials (email and password)
+     * @param res HttpServletResponse
+     * @return Authentication object if authentication succeeds
+     * @throws AuthenticationException if authentication fails
+     */
     @Override
     public Authentication attemptAuthentication(HttpServletRequest req,
                                                 HttpServletResponse res) throws AuthenticationException {
         try {
- 
-        	UserLoginRequestModel creds = new ObjectMapper()
+            // Parse JSON request body into UserLoginRequestModel
+            UserLoginRequestModel creds = new ObjectMapper()
                     .readValue(req.getInputStream(), UserLoginRequestModel.class);
-            
+
+            // Authenticate using AuthenticationManager
+            // UsernamePasswordAuthenticationToken holds email, password, and authorities (empty here)
             return authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
-                    		creds.getEmail(),
+                            creds.getEmail(),
                             creds.getPassword(),
                             new ArrayList<>())
             );
-            
+
         } catch (IOException e) {
+            // Wrap IOException in a runtime exception
             throw new RuntimeException(e);
         }
     }
-	
-    
-    
+
+    /**
+     * Called after successful authentication.
+     * Generates a JWT token and adds it to the response headers.
+     *
+     * @param req HttpServletRequest
+     * @param res HttpServletResponse
+     * @param chain FilterChain
+     * @param auth Authentication object containing the authenticated user details
+     */
     @Override
     protected void successfulAuthentication(HttpServletRequest req,
                                             HttpServletResponse res,
                                             FilterChain chain,
                                             Authentication auth) throws IOException, ServletException {
-        
-        String userName =   ((User) auth.getPrincipal()).getUsername();
-        
+
+        // Extract username (email) from the authenticated user
+        String userName = ((User) auth.getPrincipal()).getUsername();
+
+        // Generate JWT token with username as subject and set expiration
         String token = Jwts.builder()
                 .setSubject(userName)
                 .setExpiration(new Date(System.currentTimeMillis() + SecurityConstants.EXPIRATION_TIME))
-                .signWith(SignatureAlgorithm.HS512, SecurityConstants.getTokenSecret() )
+                .signWith(SignatureAlgorithm.HS512, SecurityConstants.getTokenSecret())
                 .compact();
-        UserService userService = (UserService)SpringApplicationContext.getBean("userServiceImp");
+
+        // Fetch UserService bean from Spring context
+        UserService userService = (UserService) SpringApplicationContext.getBean("userServiceImp");
+        // Get user details to include in the response
         UserDto userDto = userService.getUser(userName);
-        
+
+        // Add JWT token and userId to response headers
         res.addHeader(SecurityConstants.HEADER_STRING, SecurityConstants.TOKEN_PREFIX + token);
         res.addHeader("UserID", userDto.getUserId());
-
-    }  
-	
+    }
 }
