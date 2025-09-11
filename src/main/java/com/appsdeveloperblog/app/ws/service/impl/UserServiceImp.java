@@ -35,85 +35,109 @@ import com.appsdeveloperblog.app.ws.shared.dto.AddressDTO;
 import com.appsdeveloperblog.app.ws.shared.dto.UserDto;
 import com.appsdeveloperblog.app.ws.ui.model.response.ErrorMessages;
 
-//Author Nasim_Sarwar
+// Author: Nasim_Sarwar
+// Marks this class as a Spring Service to handle business logic related to users
 @Service
 public class UserServiceImp implements UserService {
-    @Autowired
-    UserRepository userRespository;
-    @Autowired
-    Utils utils;
-    @Autowired
-    BCryptPasswordEncoder bCryptPasswordEncoder;
-     @Autowired
-     PasswordResetTokenRepository passwordResetTokenRepository;
-
 
     @Autowired
-    private Configuration config;
+    UserRepository userRespository; // Repository for UserEntity CRUD operations
 
     @Autowired
-    private EmailService service;
+    Utils utils; // Utility class for generating IDs and tokens
+
+    @Autowired
+    BCryptPasswordEncoder bCryptPasswordEncoder; // Password encoder for secure storage
+
+    @Autowired
+    PasswordResetTokenRepository passwordResetTokenRepository; // Repository for PasswordResetTokenEntity
+
+    @Autowired
+    private Configuration config; // Freemarker configuration for email templates
+
+    @Autowired
+    private EmailService service; // Service to send emails
+
+    /**
+     * Create a new user
+     * @param user UserDto object containing user details
+     * @return UserDto object of saved user
+     */
     @Override
     public UserDto createUser(UserDto user) {
         ModelMapper mapper = new ModelMapper();
+
+        // Check if email already exists
         if (userRespository.findByEmail(user.getEmail()) != null)
             throw new RuntimeException("Record already exists");
+
+        // Generate unique IDs for addresses
         user.getAddresses().forEach(e -> e.setAddressId(utils.generateAddressId(20)));
+
+        // Map DTO to Entity
         UserEntity userEntity = mapper.map(user, UserEntity.class);
-        //userEntity.setAddresses(listAddressEntities);
         userEntity.setUserId(utils.generateUserId(20));
         userEntity.setEncryptedPassword(bCryptPasswordEncoder.encode(user.getPassword()));
-        UserEntity userStoredDetails = userRespository.save(userEntity);
-        UserDto returnValue = mapper.map(userStoredDetails, UserDto.class);
-        return returnValue;
 
+        // Save to database
+        UserEntity userStoredDetails = userRespository.save(userEntity);
+
+        // Map back to DTO
+        return mapper.map(userStoredDetails, UserDto.class);
     }
 
+    /**
+     * Get user by email
+     */
     @Override
     public UserDto getUser(String email) {
         UserEntity userEntity = userRespository.findByEmail(email);
-        ModelMapper mapper = new ModelMapper();
-        UserDto returnValue = mapper.map(userEntity, UserDto.class);
-        return returnValue;
+        return new ModelMapper().map(userEntity, UserDto.class);
     }
 
+    /**
+     * Get user by userId
+     */
     @Override
     public UserDto getUserByUserId(String userId) {
         UserEntity userEntity = userRespository.findByUserId(userId);
-        ModelMapper mapper = new ModelMapper();
-        UserDto returnValue = mapper.map(userEntity, UserDto.class);
-        return returnValue;
-
+        return new ModelMapper().map(userEntity, UserDto.class);
     }
 
+    /**
+     * Update existing user's first name and last name
+     */
     @Override
     public UserDto updateUser(String userId, UserDto userDto) {
         UserEntity userEntity = userRespository.findByUserId(userId);
-        ModelMapper mapper = new ModelMapper();
         if (userEntity == null)
             throw new UserServiceException(ErrorMessages.NO_RECORD_FOUND.getErrorMessage());
+
         userEntity.setFirstName(userDto.getFirstName());
         userEntity.setLastName(userDto.getLastName());
         UserEntity storedUserEntity = userRespository.save(userEntity);
-        UserDto updatedUserDetail = mapper.map(storedUserEntity, UserDto.class);
-        return updatedUserDetail;
+
+        return new ModelMapper().map(storedUserEntity, UserDto.class);
     }
 
+    /**
+     * Delete a user by userId
+     */
     @Override
     public void deleteUser(String userId) {
         UserEntity userEntity = userRespository.findByUserId(userId);
         userRespository.delete(userEntity);
     }
 
+    /**
+     * Get paginated list of users
+     */
     @Override
     public List<UserDto> getUsers(int page, int limit) {
         List<UserDto> returnValue = new ArrayList<>();
-
-        if (page > 0)
-            page = page - 1;
+        if (page > 0) page = page - 1;
 
         Pageable pageableRequest = PageRequest.of(page, limit);
-
         Page<UserEntity> usersPage = userRespository.findAll(pageableRequest);
         List<UserEntity> users = usersPage.getContent();
 
@@ -122,20 +146,21 @@ public class UserServiceImp implements UserService {
             BeanUtils.copyProperties(userEntity, userDto);
             returnValue.add(userDto);
         }
-
         return returnValue;
     }
 
+    /**
+     * Verify email using token
+     */
     @Override
     public boolean verifyEmailToken(String token) {
         boolean returnValue = false;
 
-        // Find user by token
+        // Find user by verification token
         UserEntity userEntity = userRespository.findUserByEmailVerificationToken(token);
-
         if (userEntity != null) {
-            boolean hastokenExpired = Utils.hasTokenExpired(token);
-            if (!hastokenExpired) {
+            boolean tokenExpired = Utils.hasTokenExpired(token);
+            if (!tokenExpired) {
                 userEntity.setEmailVerificationToken(null);
                 userEntity.setEmailVerificationStatus(Boolean.TRUE);
                 userRespository.save(userEntity);
@@ -143,109 +168,86 @@ public class UserServiceImp implements UserService {
             }
         }
         return returnValue;
-
     }
 
+    /**
+     * Request password reset by generating token and sending email
+     */
     @Override
     public boolean requestPasswordReset(String email) {
-
-
         boolean returnValue = false;
 
         UserEntity userEntity = userRespository.findByEmail(email);
-        Map<String, Object> model = new HashMap<>();
+        if (userEntity == null) return returnValue;
 
-        if (userEntity == null) {
-            return returnValue;
-        }
-
-        String token = new Utils().generatePasswordResetToken(userEntity.getUserId());
-
+        // Generate token and save in DB
+        String token = utils.generatePasswordResetToken(userEntity.getUserId());
         PasswordResetTokenEntity passwordResetTokenEntity = new PasswordResetTokenEntity();
         passwordResetTokenEntity.setToken(token);
         passwordResetTokenEntity.setUserDetails(userEntity);
         passwordResetTokenRepository.save(passwordResetTokenEntity);
 
+        // Prepare email
         MailRequest request = new MailRequest();
         request.setFirstName(userEntity.getFirstName());
         request.setLastName(userEntity.getLastName());
         request.setTo(userEntity.getEmail());
         request.setFrom("atoztraders39@gmail.com");
-        request.setSubject("PASSWORD RESET ");
+        request.setSubject("PASSWORD RESET");
 
-
-        model.put("firstName",userEntity.getFirstName() );
-        model.put("lastName",userEntity.getFirstName() );
+        Map<String, Object> model = new HashMap<>();
+        model.put("firstName", userEntity.getFirstName());
+        model.put("lastName", userEntity.getLastName());
         model.put("location", "Bangalore,India");
         model.put("TOKEN", token);
-        try{
 
+        try {
             Template t = config.getTemplate("password-reset-template.ftl");
-
-            service.sendEmail(request, model,t );
+            service.sendEmail(request, model, t);
             Template tem = config.getTemplate("email-template.ftl");
             request.setSubject("Login_System");
-            service.sendEmail(request, model,tem );
+            service.sendEmail(request, model, tem);
+        } catch (IOException t) {
+            throw new RuntimeException("Mail Sending failure: " + t.getMessage());
         }
-        catch (IOException t ){
-          throw  new RuntimeException("Mail Sending failure : "+t.getMessage());
-           // response.setStatus(Boolean.FALSE);
-        }
-
-
-
-       /**
-        * Sending mail to User for Passoword reset
-        * returnValue = new AmazonSES().sendPasswordResetRequest(
-                userEntity.getFirstName(),
-                userEntity.getEmail(),
-                token);*/
 
         return returnValue;
-
-
     }
 
+    /**
+     * Reset user password using token
+     */
     @Override
     public boolean resetPassword(String token, String password) {
         boolean returnValue = false;
 
-        if (Utils.hasTokenExpired(token)) {
-            return returnValue;
-        }
+        if (Utils.hasTokenExpired(token)) return returnValue;
 
         PasswordResetTokenEntity passwordResetTokenEntity = passwordResetTokenRepository.findByToken(token);
+        if (passwordResetTokenEntity == null) return returnValue;
 
-        if (passwordResetTokenEntity == null) {
-            return returnValue;
-        }
-
-        // Prepare new password
         String encodedPassword = bCryptPasswordEncoder.encode(password);
-
-        // Update User password in database
         UserEntity userEntity = passwordResetTokenEntity.getUserDetails();
         userEntity.setEncryptedPassword(encodedPassword);
         UserEntity savedUserEntity = userRespository.save(userEntity);
 
-        // Verify if password was saved successfully
         if (savedUserEntity != null && savedUserEntity.getEncryptedPassword().equalsIgnoreCase(encodedPassword)) {
             returnValue = true;
         }
 
-        // Remove Password Reset token from database
         passwordResetTokenRepository.delete(passwordResetTokenEntity);
 
         return returnValue;
-
     }
 
+    /**
+     * Load user by username for Spring Security authentication
+     */
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         UserEntity userEntity = userRespository.findByEmail(username);
         if (userEntity == null)
-            throw new UsernameNotFoundException("use is not exists");
+            throw new UsernameNotFoundException("User does not exist");
         return new User(username, userEntity.getEncryptedPassword(), new ArrayList<>());
     }
-
 }
