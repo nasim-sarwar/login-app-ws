@@ -23,35 +23,38 @@ import org.springframework.web.bind.annotation.RequestBody;
 import java.util.HashMap;
 import java.util.Map;
 
+// Marks this class as the main entry point for a Spring Boot application.
+// It triggers component scanning, auto-configuration, and allows beans to be defined.
 @SpringBootApplication
 public class LoginAppWsApplication {
 
-
-
+	// Main method – execution starts from here.
+	// SpringApplication.run() bootstraps the Spring Boot application,
+	// starting the embedded server (like Tomcat) and initializing the context.
 	public static void main(String[] args) {
 		SpringApplication.run(LoginAppWsApplication.class, args);
 	}
 
+	// Define a BCryptPasswordEncoder bean.
+	// This will be used throughout the application wherever password hashing is required
+	// (e.g., encoding user passwords before saving to the database).
 	@Bean
 	public BCryptPasswordEncoder bCryptPasswordEncoder() {
 		return new BCryptPasswordEncoder();
 	}
 
-	@Bean 
-	public SpringApplicationContext springApplicationContext()
-	{
+	// Register a custom SpringApplicationContext bean.
+	// This helps in accessing the ApplicationContext statically from anywhere in the app.
+	@Bean
+	public SpringApplicationContext springApplicationContext() {
 		return new SpringApplicationContext();
 	}
-	
+
+	// Define a bean for AppProperties class with the name "AppProperties".
+	// This will load custom application properties (e.g., token expiration time, secret keys, etc.)
+	// that can be injected wherever needed.
 	@Bean(name="AppProperties")
-	public AppProperties getAppProperties()
-	{
+	public AppProperties getAppProperties() {
 		return new AppProperties();
 	}
-
-	/*@Bean
-	public  UserController userController(){
-		return new UserController();
-	}
-	*/
 }
